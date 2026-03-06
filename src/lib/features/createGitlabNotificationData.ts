@@ -210,12 +210,17 @@ export async function createGitlabNotificationData(
 		case 'pushed new':
 		case 'pushed to':
 			if (!event.data) {
+				const commitSha = firstEvent.push_data.commit_to;
+				const gitlabOrigin = storage.get('gitlab-url') ?? 'https://gitlab.com';
 				return {
 					...common,
 					...textData,
 					type: 'commit',
 					icon: 'commit',
-					title: firstEvent.push_data.commit_title ?? ''
+					title: firstEvent.push_data.commit_title ?? '',
+					url: commitSha
+						? `${gitlabOrigin}/${firstEvent.repository.namespace}/-/commit/${commitSha}`
+						: undefined
 				};
 			} else {
 				value = {
@@ -274,6 +279,11 @@ export async function createGitlabNotificationData(
 			// eslint-disable-next-line no-console
 			console.log(`Unknown event type: ${(firstEvent as GitlabEventWithRepoData).action_name}`);
 			return null;
+	}
+
+	// Deep link for comments — append #note_ anchor
+	if (isNoteType(firstEvent) && firstEvent.note.id && value.url) {
+		value.url = `${value.url}#note_${firstEvent.note.id}`;
 	}
 
 	// Get all comments
