@@ -25,6 +25,7 @@
 	import {
 		createGithubNotificationData,
 		createGitlabNotificationData,
+		createGitlabTodoNotificationData,
 		fetchGithub,
 		fetchGitlab,
 		fetchGitlabLabels,
@@ -47,6 +48,7 @@
 		GithubNotification,
 		GitlabEvent,
 		GitlabEventWithRepoData,
+		GitlabTodo,
 		NotificationData,
 		SavedNotifications
 	} from '$lib/types';
@@ -240,9 +242,9 @@
 				await fetchGitlabLabels(repositories);
 			}
 
-			// Fetch all repos and add repository data to each event
-			let notifications = (
-				await Promise.all(
+			// Fetch all repos events and Todos in parallel
+			const [eventsByRepo, todos] = await Promise.all([
+				Promise.all(
 					repositories.map(
 						(repository) =>
 							// eslint-disable-next-line no-async-promise-executor
@@ -253,8 +255,13 @@
 								resolve(response.map((item) => ({ ...item, repository })));
 							})
 					)
+				),
+				fetchGitlab<GitlabTodo[]>('todos?state=pending&per_page=100').catch(
+					() => [] as GitlabTodo[]
 				)
-			)
+			]);
+
+			let notifications = eventsByRepo
 				.flat()
 				.filter((n): n is GitlabEventWithRepoData => {
 					if (!n) return false;
@@ -285,23 +292,64 @@
 				});
 			}
 
+			// Build Event-sourced notifications
 			const prepared = await prepareGitlabNotificationData(notifications);
-			newNotifications = (
+			const eventNotifications = (
 				await Promise.all(
 					prepared.map((item) => createGitlabNotificationData(item, savedNotifications))
 				)
-			)
-				.filter((item): item is NotificationData => !!item)
-				.map((item) => {
-					const previous = savedNotifications.find((n) => n.id === item.id);
-					if (shouldNotificationBeDone(item, previous)) {
-						return { ...item, status: 'done' };
-					}
-					if (notificationIsMuted(item, persons, repos)) {
-						return { ...item, status: previous ? previous.status : 'read' };
-					}
-					return item;
+			).filter((item): item is NotificationData => !!item);
+
+			// Build Todo-sourced notifications
+			const todoNotifications = todos
+				.map((todo) => createGitlabTodoNotificationData(todo, savedNotifications))
+				.filter((item): item is NotificationData => !!item);
+
+			// Merge: match Todos to Events by target_id or iid+project
+			newNotifications = eventNotifications.map((eventNotif) => {
+				const matchingTodo = todoNotifications.find((todoNotif) => {
+					if (!todoNotif.gitlabTodoId) return false;
+					const todo = todos.find((t) => t.id === todoNotif.gitlabTodoId);
+					if (!todo) return false;
+					// Match by target id (Event id is target_id.toString())
+					return (
+						todo.target.id.toString() === eventNotif.id ||
+						(eventNotif.number !== undefined &&
+							todo.target.iid === eventNotif.number &&
+							todo.project.id === eventNotif.repository.id)
+					);
 				});
+				if (matchingTodo) {
+					return {
+						...eventNotif,
+						notInvolved: undefined,
+						gitlabTodoId: matchingTodo.gitlabTodoId,
+						url: matchingTodo.url?.includes('#note_') ? matchingTodo.url : eventNotif.url
+					};
+				}
+				return eventNotif;
+			});
+
+			// Add standalone Todo notifications (no matching Event)
+			const matchedTodoIds = new Set(
+				newNotifications.filter((n) => n.gitlabTodoId).map((n) => n.gitlabTodoId)
+			);
+			const standaloneTodos = todoNotifications.filter(
+				(n) => n.gitlabTodoId && !matchedTodoIds.has(n.gitlabTodoId)
+			);
+			newNotifications = [...newNotifications, ...standaloneTodos];
+
+			// Apply muting and done logic
+			newNotifications = newNotifications.map((item) => {
+				const previous = savedNotifications.find((n) => n.id === item.id);
+				if (shouldNotificationBeDone(item, previous)) {
+					return { ...item, status: 'done' };
+				}
+				if (notificationIsMuted(item, persons, repos)) {
+					return { ...item, status: previous ? previous.status : 'read' };
+				}
+				return item;
+			});
 		} catch (e) {
 			$error =
 				'An error occurred while fetching notifications. Please try to reload the page or log out and log in again.';
