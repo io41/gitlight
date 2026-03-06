@@ -66,6 +66,7 @@ export type NotificationData = {
 	url?: string;
 	ref?: string;
 	notInvolved?: true;
+	gitlabTodoId?: number;
 	previously?: {
 		author?: User;
 		description: NotificationData['description'];

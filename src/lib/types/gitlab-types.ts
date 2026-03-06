@@ -51,6 +51,7 @@ export type GitlabEvent = {
 				action: 'created' | 'pushed';
 				commit_count: number;
 				commit_title: string | null;
+				commit_to: string | null;
 				ref: string;
 				ref_type: 'branch' | 'tag';
 			};
@@ -111,6 +112,7 @@ export type GitlabEvent = {
 			target_iid: number;
 			target_type: 'Note' | 'DiffNote' | 'DiscussionNote';
 			note: {
+				id: number;
 				body: string;
 				noteable_id: number;
 				noteable_iid: number;
@@ -122,4 +124,30 @@ export type GitlabEvent = {
 export type GitlabLabel = {
 	name: string;
 	color: string;
+};
+
+export type GitlabTodo = {
+	id: number;
+	project: {
+		id: number;
+		path_with_namespace: string;
+		web_url: string;
+	};
+	author: GitlabUser;
+	action_name:
+		| 'assigned'
+		| 'mentioned'
+		| 'build_failed'
+		| 'marked'
+		| 'approval_required'
+		| 'unmergeable'
+		| 'directly_addressed'
+		| 'merge_train_removed'
+		| 'member_access_requested';
+	target_type: 'MergeRequest' | 'Issue' | 'Commit' | 'Epic';
+	target: GitlabBaseItem;
+	target_url: string;
+	body: string;
+	state: 'pending' | 'done';
+	created_at: string;
 };
