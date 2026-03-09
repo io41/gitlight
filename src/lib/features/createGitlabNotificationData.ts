@@ -302,9 +302,7 @@ export async function createGitlabNotificationData(
 	const valuedPriorities = priorities.map<[Priority['criteria'], number, string | undefined]>(
 		(priority) => [
 			priority.criteria,
-			getPriorityValue(priority, value, data)
-				? priority.value
-				: 0,
+			getPriorityValue(priority, value, data) ? priority.value : 0,
 			'specifier' in priority ? priority.specifier : undefined
 		]
 	);

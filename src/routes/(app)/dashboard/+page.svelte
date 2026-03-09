@@ -261,15 +261,13 @@
 				)
 			]);
 
-			let notifications = eventsByRepo
-				.flat()
-				.filter((n): n is GitlabEventWithRepoData => {
-					if (!n) return false;
-					if (n.target_type === 'Milestone') return false;
-					if (ignoredNotificationTypes.includes(n.action_name)) return false;
-					if ('push_data' in n && n.push_data.ref_type === 'tag') return false;
-					return true;
-				});
+			let notifications = eventsByRepo.flat().filter((n): n is GitlabEventWithRepoData => {
+				if (!n) return false;
+				if (n.target_type === 'Milestone') return false;
+				if (ignoredNotificationTypes.includes(n.action_name)) return false;
+				if ('push_data' in n && n.push_data.ref_type === 'tag') return false;
+				return true;
+			});
 
 			// Keep only new or modified notifications
 			if (!firstFetch) {
