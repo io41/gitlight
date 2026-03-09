@@ -286,41 +286,12 @@ export async function createGitlabNotificationData(
 		value.url = `${value.url}#note_${firstEvent.note.id}`;
 	}
 
-	// Get all comments
-	const { target_type } = firstEvent;
-	const isNote =
-		target_type === 'Note' || target_type === 'DiffNote' || target_type === 'DiscussionNote';
-	const iid = isNote ? firstEvent.note.noteable_iid : firstEvent.target_iid;
-	const comments = iid
-		? await fetchGitlab<Array<{ body: string }>>(
-				`projects/${firstEvent.repository.encoded}/${
-					(isNote && firstEvent.note.noteable_type === 'Issue') || target_type === 'Issue'
-						? 'issues'
-						: 'merge_requests'
-				}/${iid}/notes`
-			)
-		: undefined;
-
-	// Get if user is assigned, mentioned or review requested
+	// Set notInvolved — this is a conservative default.
+	// The merge logic in fetchGitlabNotifications will override this
+	// to false for any notification matched to a Todo.
 	const loggedUser = getLoggedUser();
 	const { data } = event;
-	const assigned =
-		data &&
-		'assignees' in data &&
-		data.assignees.some((assignee) => assignee.username === getLoggedUser()?.login);
-	const mentioned = comments?.some(
-		({ body }) =>
-			body.includes(`@${loggedUser?.login}`) &&
-			!body.startsWith('assigned to ') &&
-			!body.startsWith('requested review from ')
-	);
-	const reviewRequested =
-		data &&
-		'reviewers' in data &&
-		data.reviewers.some((assignee) => assignee.username === getLoggedUser()?.login);
-
-	// Set if user is involved
-	if (!(assigned || mentioned || reviewRequested || data?.author.username === loggedUser?.login)) {
+	if (data?.author.username !== loggedUser?.login) {
 		value.notInvolved = true;
 	}
 
@@ -331,7 +302,7 @@ export async function createGitlabNotificationData(
 	const valuedPriorities = priorities.map<[Priority['criteria'], number, string | undefined]>(
 		(priority) => [
 			priority.criteria,
-			getPriorityValue(priority, value, data, assigned, mentioned, reviewRequested)
+			getPriorityValue(priority, value, data)
 				? priority.value
 				: 0,
 			'specifier' in priority ? priority.specifier : undefined
@@ -390,26 +361,22 @@ function getColoredLabels(repo: string, labels: string[]): NotificationData['lab
 function getPriorityValue(
 	priority: Priority,
 	notification: NotificationData,
-	data?: GitlabIssue | GitlabMergeRequest,
-	assigned?: boolean,
-	mentioned?: boolean,
-	reviewRequested?: boolean
+	data?: GitlabIssue | GitlabMergeRequest
 ): boolean | null | undefined {
 	switch (priority.criteria) {
 		case 'assigned':
-			return assigned;
+		case 'mentioned':
+		case 'review-request':
+			// These are now handled by Todo-based involvement detection
+			// in the merge logic. Return false here; priorities for
+			// involvement will be set during merge.
+			return false;
 
 		case 'many-comments':
 			return data && 'user_notes_count' in data && data.user_notes_count > 5;
 
 		case 'many-reactions':
 			return data && 'upvotes' in data && data.upvotes + data.downvotes > 5;
-
-		case 'mentioned':
-			return mentioned;
-
-		case 'review-request':
-			return reviewRequested;
 
 		case 'label':
 			return notification.labels?.some((label) => label.name === priority.specifier);
