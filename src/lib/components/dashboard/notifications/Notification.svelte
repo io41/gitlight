@@ -4,7 +4,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import { Button, Tooltip } from '$lib/components';
-	import { delayedHover, fetchGithub } from '$lib/features';
+	import { delayedHover, fetchGithub, fetchGitlab } from '$lib/features';
 	import { getGrayscale, getNotificationIcon } from '$lib/helpers';
 	import {
 		CheckIcon,
@@ -84,6 +84,12 @@
 		fetchGithub(`notifications/threads/${id}`, { method: 'PATCH' });
 	}
 
+	function markTodoAsDoneInGitlab() {
+		if (data.gitlabTodoId) {
+			fetchGitlab(`todos/${data.gitlabTodoId}/mark_as_done`, { method: 'POST' });
+		}
+	}
+
 	function handleChangeStatus(status: NotificationData['status'] | 'muted') {
 		return () => {
 			if (isTrayApp) {
@@ -101,6 +107,14 @@
 						(status === 'read' || status === 'done' || status === 'pinned')
 					) {
 						markAsReadInGitHub();
+					}
+
+					if (
+						from === 'gitlab' &&
+						notification.status === 'unread' &&
+						(status === 'read' || status === 'done' || status === 'pinned')
+					) {
+						markTodoAsDoneInGitlab();
 					}
 
 					switch (true) {
